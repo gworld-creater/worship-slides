@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>예배 슬라이드</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1a1e25">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ===== 송출창(TV 출력) ===== -->
+<div id="outWrap">
+  <div class="stage" id="outA"></div>
+  <div class="stage" id="outB"></div>
+</div>
+<div id="outHint" hidden>화면을 더블클릭하거나 F 키를 누르면 전체화면이 됩니다</div>
+
+<!-- ===== 상단 ===== -->
+<header id="top">
+  <button id="bNew" title="새 프레젠테이션">새로 만들기</button>
+  <button id="bOpen" title="Ctrl+O">열기 (.pptx)</button>
+  <button id="bSave" class="pri" title="Ctrl+S">저장 (.pptx)</button>
+  <span id="fname" title="클릭하면 파일 이름 변경">새 예배.pptx</span>
+  <span class="sep"></span>
+  <button id="bUndo" title="Ctrl+Z">↶ 취소</button>
+  <button id="bRedo" title="Ctrl+Y">↷ 다시</button>
+  <span class="sp"></span>
+  <div class="seg">
+    <button id="mEdit" class="on">✎ 편집</button>
+    <button id="mLive">▶ 진행(송출)</button>
+  </div>
+  <span id="outChip" title="송출창을 TV 화면으로 옮긴 뒤 더블클릭하면 전체화면"><i></i><span id="outTxt">송출창 열기</span></span>
+</header>
+
+<div id="main">
+  <!-- 슬라이드 목록 -->
+  <aside id="left">
+    <div id="thumbs"></div>
+    <div id="lbar">
+      <button id="sAdd" title="현재 슬라이드 뒤에 새 슬라이드">＋ 추가</button>
+      <button id="sDup" title="복제">복제</button>
+      <button id="sDel" class="danger" title="삭제">삭제</button>
+      <button id="sUp" title="위로 이동">▲ 위로</button>
+      <button id="sDown" title="아래로 이동">▼ 아래로</button>
+    </div>
+  </aside>
+
+  <!-- 편집 -->
+  <section id="center">
+    <div id="etools">
+      <button id="aText">＋ 글상자</button>
+      <button id="aImg">＋ 그림</button>
+      <button id="aRect">＋ 도형(박스)</button>
+      <button id="aLyric" class="pri">☰ 텍스트로 슬라이드 만들기</button>
+      <span class="hint">더블클릭: 글 수정 · 드래그: 이동 · Delete: 삭제</span>
+    </div>
+    <div id="stageWrap"><div class="stage" id="stageMain"></div></div>
+  </section>
+
+  <!-- 진행 -->
+  <section id="livepane" hidden>
+    <div class="liverow">
+      <div class="livebox">
+        <div class="lbl"><b>● 송출 중</b><span id="liveInfo2"></span></div>
+        <div class="stage" id="stLive"></div>
+      </div>
+      <div class="nextbox">
+        <div class="lbl">다음 슬라이드</div>
+        <div class="stage" id="stNext"></div>
+        <div id="liveInfo"></div>
+      </div>
+    </div>
+    <div class="livectl">
+      <button id="lPrev" class="big">◀ 이전</button>
+      <button id="lNext" class="big pri">다음 ▶</button>
+      <button id="lBlank">⬛ 검은 화면</button>
+      <button id="lOpen">🖥 송출창 열기</button>
+    </div>
+    <div class="tip">
+      <kbd>→</kbd> <kbd>Space</kbd> <kbd>PageDown</kbd> 다음 · <kbd>←</kbd> <kbd>PageUp</kbd> 이전 · <kbd>B</kbd> 또는 <kbd>.</kbd> 검은 화면 · <kbd>Esc</kbd> 편집으로 돌아가기<br>
+      왼쪽 목록에서 슬라이드를 클릭하면 바로 그 슬라이드가 송출됩니다. 프레젠테이션 리모컨도 사용할 수 있습니다.
+    </div>
+  </section>
+
+  <!-- 속성 -->
+  <aside id="props">
+    <div id="pSlide">
+      <h4>슬라이드 배경</h4>
+      <div class="row"><input type="color" id="bgColor" value="#000000"><div class="sw" data-sw="bg"></div></div>
+      <div class="row full"><button id="bgImg">배경 그림…</button><button id="bgNone">그림 제거</button></div>
+      <div class="row full"><button id="bgAll">모든 슬라이드에 배경 적용</button></div>
+    </div>
+
+    <div id="pShape" hidden>
+      <h4>글자</h4>
+      <div class="row"><select id="fFont" class="grow"></select></div>
+      <div class="row">
+        <button id="fMinus" title="글자 작게">A−</button>
+        <input type="number" id="fSize" class="num" min="6" max="400" step="1"> <span class="small">pt</span>
+        <button id="fPlus" title="글자 크게">A+</button>
+      </div>
+      <div class="row">
+        <button id="fB"><b>B</b></button><button id="fI"><i>I</i></button>
+        <span class="sep"></span>
+        <button id="aL" title="왼쪽">≡◂</button><button id="aC" title="가운데">≡</button><button id="aR" title="오른쪽">▸≡</button>
+      </div>
+      <div class="row">
+        <span class="small">세로</span>
+        <button id="vT">위</button><button id="vM">중간</button><button id="vB">아래</button>
+        <span class="small">줄간격</span>
+        <select id="fLh"><option>0.8</option><option>0.9</option><option>1</option><option>1.1</option><option>1.2</option><option>1.3</option><option>1.5</option><option>1.8</option></select>
+      </div>
+      <h4>글자색 (선택한 글자 / 전체)</h4>
+      <div class="row"><input type="color" id="fColor" value="#ffffff"><div class="sw" data-sw="txt"></div></div>
+      <div class="row"><label class="small"><input type="checkbox" id="fShadow"> 글자 그림자 (그림 위에서 잘 보이게)</label></div>
+      <h4>상자 채우기</h4>
+      <div class="row"><label class="small"><input type="checkbox" id="fillOn"> 사용</label><input type="color" id="fillColor" value="#000000"><div class="sw" data-sw="fill"></div></div>
+      <div class="row"><span class="small">투명도</span><input type="range" id="fillA" min="0" max="100" value="100" class="grow"></div>
+    </div>
+
+    <div id="pObj" hidden>
+      <h4>개체</h4>
+      <div class="row full"><button id="oFront">맨 앞으로</button><button id="oBack">맨 뒤로</button></div>
+      <div class="row full"><button id="oCenterH">가로 가운데</button><button id="oCenterV">세로 가운데</button></div>
+      <div class="row full"><button id="oFit">슬라이드 크기에 맞춤</button></div>
+      <div class="row full"><button id="oDup">복제</button><button id="oLock">🔒 잠금</button><button id="oDel" class="danger">삭제</button></div>
+    </div>
+
+    <h4>개체 목록 (위가 앞)</h4>
+    <div id="layers"></div>
+    <div class="small" style="margin-top:6px">큰 배경 그림은 자동으로 🔒 잠겨서 실수로 움직이지 않습니다. 목록에서 선택하면 잠금을 풀 수 있습니다.</div>
+  </aside>
+</div>
+
+<!-- 텍스트 → 슬라이드 -->
+<dialog id="dlgText">
+  <form method="dialog" id="fText">
+    <h3>텍스트로 슬라이드 만들기</h3>
+    <div class="small">찬송 가사·성경 본문을 붙여넣으세요. <b>빈 줄</b>이 슬라이드를 나눕니다.</div>
+    <label>내용</label>
+    <textarea id="tTxt" placeholder="1절 첫째 줄&#10;1절 둘째 줄&#10;&#10;2절 첫째 줄&#10;2절 둘째 줄"></textarea>
+    <div class="g2">
+      <div><label>글자 크기 (pt)</label><input type="number" id="tSize" value="54" min="10" max="200" style="width:100%"></div>
+      <div><label>글자색</label><input type="color" id="tColor" value="#ffffff" style="width:100%"></div>
+      <div><label>배경</label>
+        <select id="tBgMode" style="width:100%"><option value="same">현재 슬라이드와 같은 배경</option><option value="color">색 지정</option></select></div>
+      <div><label>배경색 (색 지정 시)</label><input type="color" id="tBg" value="#0b1220" style="width:100%"></div>
+    </div>
+    <label>하단 표시 (선택 · 예: 찬송가 123장)</label>
+    <input type="text" id="tCap" style="width:100%">
+    <label class="chk"><input type="checkbox" id="tFit" checked> 글이 넘치면 글자 크기 자동 줄임</label>
+    <label class="chk"><input type="checkbox" id="tShadow" checked> 글자 그림자</label>
+    <div class="btns"><button type="button" id="tCancel">취소</button><button type="submit" class="pri">슬라이드 만들기</button></div>
+  </form>
+</dialog>
+
+<!-- 새로 만들기 -->
+<dialog id="dlgNew">
+  <form method="dialog" id="fNew">
+    <h3>새 프레젠테이션</h3>
+    <label>화면 비율</label>
+    <select id="nRatio" style="width:100%"><option value="169">와이드 16:9 (대부분의 TV·모니터)</option><option value="43">표준 4:3</option></select>
+    <div class="btns"><button type="button" id="nCancel">취소</button><button type="submit" class="pri">만들기</button></div>
+  </form>
+</dialog>
+
+<input type="file" id="fileOpen" accept=".pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
+<input type="file" id="fileImg" accept="image/*" hidden>
+<div id="toast"></div>
+<div id="drop" hidden>여기에 .pptx 파일을 놓으세요</div>
+
+<script src="lib/jszip.min.js"></script>
+<script src="lib/pptxgen.bundle.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

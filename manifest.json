@@ -1,0 +1,14 @@
+{
+  "name": "예배 슬라이드",
+  "short_name": "예배슬라이드",
+  "description": "PPTX 편집 및 예배 화면 송출",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#12151a",
+  "theme_color": "#1a1e25",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
