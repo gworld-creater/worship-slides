@@ -1,6 +1,6 @@
 'use strict';
 /* =========================================================
-   예배 슬라이드 — PPTX 편집 · 이중 화면 송출 웹앱
+   예배도우미 — PPTX 편집 · 이중 화면 송출 · 찬송 자동 구성 · 식순 웹앱
    모델 단위: EMU (1pt = 12700 EMU). 화면 글자 크기는 cqw(슬라이드 폭 기준)로 그려
    썸네일 / 편집창 / TV 송출창 어디서나 같은 모양이 나옵니다.
    ========================================================= */
@@ -43,7 +43,7 @@ const findShape = id => { for (const s of S.slides) { const f = s.shapes.find(x 
 const curShape = () => { const s = curSlide(); return (s && S.sel) ? s.shapes.find(x => x.id === S.sel) || null : null; };
 
 function mkRun(t, sz, c, b, i, f) { return { t, sz, c: c || 'FFFFFF', b: !!b, i: !!i, f: f || '맑은 고딕' }; }
-function mkSlide(bg) { return { id: uid(), bg: bg ? { color: bg.color, img: bg.img || null } : { color: '000000', img: null }, shapes: [] }; }
+function mkSlide(bg) { return { id: uid(), sec: '', bg: bg ? { color: bg.color, img: bg.img || null } : { color: '000000', img: null }, shapes: [] }; }
 function defTextColor(slide) { return slide.bg.img ? 'FFFFFF' : (hexLum(slide.bg.color) > 0.6 ? '000000' : 'FFFFFF'); }
 function mkText(slide, o = {}) {
   const sz = o.sz || Math.round(44 * S.W / 12192000);
@@ -141,13 +141,13 @@ function changed() {
 }
 function updateTitle() {
   $('#fname').textContent = (S.dirty ? '● ' : '') + S.name;
-  document.title = (S.dirty ? '● ' : '') + S.name + ' — 예배 슬라이드';
+  document.title = (S.dirty ? '● ' : '') + S.name + ' — 예배도우미';
 }
 
 /* ---------- IndexedDB 자동저장 ---------- */
 function idb() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('worship-pptx', 1);
+    const r = indexedDB.open('worship-flow', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv');
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
@@ -197,8 +197,10 @@ function refreshThumb(i) {
 function renderThumbs() {
   const box = $('#thumbs'); const keep = box.scrollTop; box.innerHTML = '';
   S.slides.forEach((sd, i) => {
+    if (sd.sec && (i === 0 || S.slides[i - 1].sec !== sd.sec)) { const h = el('div', 'sechd'); h.textContent = sd.sec; box.appendChild(h); }
     const li = el('div', 'th'); li.dataset.i = i; li.draggable = true;
     li.innerHTML = `<span class="no">${i + 1}</span><div class="stage"></div>`;
+    if (sd.hide) { li.classList.add('hide'); li.insertAdjacentHTML('beforeend', '<span class="hb">숨김</span>'); }
     renderSlide(li.firstElementChild.nextElementSibling, sd);
     if (S.mode === 'live') { if (i === S.live) li.classList.add('live'); } else if (i === S.cur) li.classList.add('sel');
     li.onclick = () => onThumb(i);
@@ -547,13 +549,15 @@ function setMode(m) {
 }
 function renderLive() {
   if (S.mode !== 'live') return;
-  const a = S.slides[S.live], b = S.slides[S.live + 1];
+  const a = S.slides[S.live], nx = stepIdx(S.live, 1), b = nx >= 0 ? S.slides[nx] : null;
   const stL = $('#stLive'); renderSlide(stL, a);
   if (S.blank) { const bl = el('div'); bl.id = 'liveBlank'; bl.textContent = '검은 화면 (송출 중지)'; stL.appendChild(bl); }
   const stN = $('#stNext');
   if (b) renderSlide(stN, b); else { stN.innerHTML = ''; stN.style.aspectRatio = S.W + ' / ' + S.H; stN.appendChild(el('div', 'endmsg', '마지막 슬라이드입니다')); }
   $('#liveInfo').textContent = `${S.live + 1} / ${S.slides.length}`;
   $('#lBlank').classList.toggle('on', S.blank);
+  $('#liveInfo2').textContent = a && a.sec ? '· ' + a.sec : '';
+  renderSecList();
 }
 function goLive(i) {
   S.live = clamp(i, 0, S.slides.length - 1); S.cur = S.live; S.blank = false;
@@ -562,7 +566,7 @@ function goLive(i) {
 function toggleBlank() { S.blank = !S.blank; renderLive(); postOut({ t: 'state', live: S.live, blank: S.blank }); }
 
 /* ---------- 송출창 통신 ---------- */
-const chan = ('BroadcastChannel' in window) ? new BroadcastChannel('pptx-worship-v1') : null;
+const chan = ('BroadcastChannel' in window) ? new BroadcastChannel('worship-flow-v1') : null;
 let outWin = null, outAlive = 0; const sentImgs = new Set();
 function postOut(m) { if (chan) try { chan.postMessage(m); } catch (e) { } }
 const outConnected = () => Date.now() - outAlive < 5000;
@@ -584,7 +588,7 @@ async function openOutput() {
     }
   } catch (e) { /* 권한 거부 → 기본 위치 */ }
   if (outWin && !outWin.closed) { outWin.focus(); return; }
-  outWin = window.open(location.href.split('#')[0] + '#output', 'pptx_worship_output', feat);
+  outWin = window.open(location.href.split('#')[0] + '#output', 'worship_flow_output', feat);
   if (!outWin) toast('팝업이 차단되었습니다. 주소창의 팝업 허용을 눌러 주세요.', 5000);
   else toast('송출창이 열렸습니다. TV 화면으로 옮긴 뒤 더블클릭하면 전체화면이 됩니다.', 5000);
 }
@@ -602,17 +606,24 @@ if (chan && !isOutput) {
 }
 
 /* ---------- 키보드 ---------- */
+/* 숨김 슬라이드는 앞/뒤 이동에서 건너뜀 (썸네일 클릭·식순 바로가기로는 직접 이동 가능) */
+function stepIdx(from, d) { for (let i = from + d; i >= 0 && i < S.slides.length; i += d) if (!S.slides[i].hide) return i; return -1; }
 function handleKey(k) {
-  if (k === 'next') goLive(S.live + 1);
-  else if (k === 'prev') goLive(S.live - 1);
+  if (k === 'next') { const i = stepIdx(S.live, 1); if (i >= 0) goLive(i); }
+  else if (k === 'prev') { const i = stepIdx(S.live, -1); if (i >= 0) goLive(i); }
   else if (k === 'blank') toggleBlank();
-  else if (k === 'first') goLive(0);
-  else if (k === 'last') goLive(S.slides.length - 1);
+  else if (k === 'first') { const i = S.slides[0].hide ? stepIdx(0, 1) : 0; if (i >= 0) goLive(i); }
+  else if (k === 'last') { const n = S.slides.length - 1; const i = S.slides[n].hide ? stepIdx(n, -1) : n; if (i >= 0) goLive(i); }
+}
+function toggleHide() {
+  finishEdit(); const sd = curSlide(); if (!sd) return;
+  sd.hide = !sd.hide; commit(); renderThumbs(); markThumbs();
 }
 const KEYMAP = {
   ArrowRight: 'next', ArrowDown: 'next', PageDown: 'next', ' ': 'next', Enter: 'next',
   ArrowLeft: 'prev', ArrowUp: 'prev', PageUp: 'prev', Backspace: 'prev',
-  b: 'blank', B: 'blank', '.': 'blank', Home: 'first', End: 'last'
+  b: 'blank', B: 'blank', '.': 'blank', ',': 'blank', Home: 'first', End: 'last',
+  MediaTrackNext: 'next', MediaTrackPrevious: 'prev', NavigateNext: 'next', NavigatePrevious: 'prev'
 };
 function onKey(e) {
   const t = e.target;
@@ -639,6 +650,7 @@ function onKey(e) {
     return;
   }
   if (e.key === 'F5') { e.preventDefault(); setMode('live'); return; }
+  if ((e.key === 'h' || e.key === 'H') && !curShape()) { e.preventDefault(); toggleHide(); return; }
   const sh = curShape();
   if ((e.key === 'Delete' || e.key === 'Backspace') && sh) { e.preventDefault(); delShape(); return; }
   if (e.key === 'Escape') { select(null); return; }
@@ -936,7 +948,7 @@ async function parsePptx(buf) {
     if (mx && showMaster) { const t = pth(mx.documentElement, 'cSld', 'spTree'); if (t) await walk(t, mr, null, true); }
     if (lx) { const t = pth(lx.documentElement, 'cSld', 'spTree'); if (t) await walk(t, lr, null, true); }
     const stree = pth(sx.documentElement, 'cSld', 'spTree'); if (stree) await walk(stree, sr, null, false);
-    slides.push({ id: uid(), bg, shapes });
+    slides.push({ id: uid(), bg, shapes, hide: at(sx.documentElement, 'show') === '0' });
   }
   if (!slides.length) throw new Error('슬라이드를 찾지 못했습니다');
   return { W, H, slides, images, warn };
@@ -984,7 +996,7 @@ async function buildPptx() {
   pres.title = S.name;
   const I = v => +(v / 914400).toFixed(4);
   for (const sd of S.slides) {
-    const sl = pres.addSlide();
+    const sl = pres.addSlide(); if (sd.hide) sl.hidden = true;
     if (sd.bg.img && IMG[sd.bg.img]) sl.background = { data: pxData(await coverImage(IMG[sd.bg.img], S.W / S.H)) };
     else sl.background = { color: sd.bg.color };
     for (const sh of sd.shapes) {
@@ -1046,37 +1058,10 @@ function newDeck(ratio) {
 function makeTextSlides() {
   const raw = $('#tTxt').value.replace(/\r/g, '').trim(); if (!raw) { toast('내용을 입력해 주세요'); return false; }
   const blocks = raw.split(/\n\s*\n+/).map(b => b.split('\n').map(l => l.trim()).filter(Boolean)).filter(b => b.length);
-  const size = +$('#tSize').value || 54, color = $('#tColor').value.slice(1).toUpperCase(), cap = $('#tCap').value.trim();
-  const same = $('#tBgMode').value === 'same', bgc = $('#tBg').value.slice(1).toUpperCase(), fit = $('#tFit').checked, shd = $('#tShadow').checked;
-  const base = curSlide();
-  const wpt = S.W / EMU_PT, hpt = S.H / EMU_PT, bw = wpt * 0.9, bh = hpt * (cap ? 0.74 : 0.82);
-  const widthEm = s => { let w = 0; for (const ch of s) w += HANGUL.test(ch) || /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 1 : (/[A-Z0-9]/.test(ch) ? 0.68 : (ch === ' ' ? 0.3 : 0.55)); return w; };
-  const out = [];
-  blocks.forEach(lines => {
-    const bg = same && base ? { color: base.bg.color, img: base.bg.img } : { color: bgc, img: null };
-    const sd = mkSlide(bg); let sz = size;
-    if (fit) {
-      // 줄바꿈을 고려해, 상자 안에 들어가는 가장 큰 글자 크기를 찾음
-      const wrapW = bw * 0.94;
-      for (sz = size; sz > 14; sz -= 1) {
-        const n = lines.reduce((t, l) => t + Math.max(1, Math.ceil(widthEm(l) * sz / wrapW)), 0);
-        if (n * sz * 1.28 <= bh) break;
-      }
-      sz = Math.max(14, Math.floor(sz));
-    }
-    sd.shapes.push({
-      id: uid(), type: 'text', x: S.W * 0.05, y: S.H * 0.06, w: S.W * 0.9, h: S.H * (cap ? 0.74 : 0.88), rot: 0, fill: null, fa: 1, va: 'm', sh: shd || !!bg.img, lock: false,
-      paras: lines.map(l => ({ align: 'center', lh: 1.05, sz, runs: [mkRun(l, sz, color, false, false, '맑은 고딕')] }))
-    });
-    if (cap) sd.shapes.push({
-      id: uid(), type: 'text', x: S.W * 0.05, y: S.H * 0.84, w: S.W * 0.9, h: S.H * 0.1, rot: 0, fill: null, fa: 1, va: 'm', sh: shd || !!bg.img, lock: false,
-      paras: [{ align: 'right', lh: 1, sz: 22, runs: [mkRun(cap, 22, color, false, false, '맑은 고딕')] }]
-    });
-    out.push(sd);
-  });
-  finishEdit();
-  S.slides.splice(S.cur + 1, 0, ...out); S.cur += 1; S.sel = null;
-  commit(); fullRender(); toast(`슬라이드 ${out.length}장을 추가했습니다`);
+  const same = $('#tBgMode').value === 'same', base = curSlide();
+  const bg = same && base ? { color: base.bg.color, img: base.bg.img } : { color: $('#tBg').value.slice(1).toUpperCase(), img: null };
+  const out = blocks.map(lines => textSlide(lines, { size: +$('#tSize').value || 54, color: $('#tColor').value, fit: $('#tFit').checked, shadow: $('#tShadow').checked, cap: $('#tCap').value.trim(), bg: { ...bg } }));
+  insertSlides(out); toast(`슬라이드 ${out.length}장을 추가했습니다`);
   return true;
 }
 
@@ -1121,6 +1106,322 @@ function initOutput() {
 }
 
 /* =========================================================
+   보관함(찬송 가사·본문) · 식순 · 자동 슬라이드 구성
+   ※ 가사 데이터는 앱에 들어 있지 않습니다. 교회에서 직접 입력/가져온 자료만 보관합니다.
+   ========================================================= */
+const STYLE_DEF = { size: 54, color: 'FFFFFF', bgMode: 'same', bg: '0B1220', shadow: true, fit: true, cap: true, capPrefix: '찬송가', chorusAfter: true, hymnTitle: false, itemTitle: false, maxLines: 4 };
+let STYLE = { ...STYLE_DEF }, LIB = [], ORD = [], ORDCUR = null;
+const normKey = k => String(k || '').replace(/\s|장/g, '').replace(/^0+(?=\d)/, '').toLowerCase();
+const findLib = (kind, key) => LIB.find(e => e.kind === kind && normKey(e.key) === normKey(key));
+const saveLib = () => idbSet('lib', LIB);
+const saveOrders = () => idbSet('orders', { list: ORD, cur: ORDCUR });
+const saveStyle = () => idbSet('style', STYLE);
+let tOrd = 0; const saveOrdersSoon = () => { clearTimeout(tOrd); tOrd = setTimeout(saveOrders, 350); };
+const escAttr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+async function loadFlowData() {
+  const l = await idbGet('lib'); if (Array.isArray(l)) LIB = l;
+  const o = await idbGet('orders');
+  if (o && o.list && o.list.length) { ORD = o.list; ORDCUR = o.cur; } else { ORD = [defaultOrder()]; ORDCUR = ORD[0].id; }
+  if (!ORD.find(x => x.id === ORDCUR)) ORDCUR = ORD[0].id;
+  const st = await idbGet('style'); if (st) STYLE = { ...STYLE_DEF, ...st };
+}
+function newItem(kind, o = {}) { return { id: uid(), kind, num: '', verses: '', key: '', label: '', body: '', ...o }; }
+function defaultOrder() {
+  return {
+    id: uid(), name: '주일 낮예배', items: [
+      newItem('text', { label: '묵상기도' }), newItem('hymn'), newItem('lib', { key: '사도신경', label: '신앙고백' }), newItem('hymn'),
+      newItem('text', { label: '대표기도' }), newItem('text', { label: '성경봉독' }), newItem('hymn'), newItem('text', { label: '설교' }),
+      newItem('hymn'), newItem('text', { label: '봉헌' }), newItem('text', { label: '교회소식' }), newItem('hymn'), newItem('text', { label: '축도' })
+    ]
+  };
+}
+const curOrder = () => ORD.find(o => o.id === ORDCUR) || ORD[0];
+
+/* ---------- 텍스트 분해 ---------- */
+function parseBlocks(text) {
+  const blocks = [];
+  String(text).replace(/\r/g, '').split(/\n\s*\n+/).forEach(par => {
+    let lines = par.split('\n').map(l => l.trim()).filter(Boolean); if (!lines.length) return;
+    let t = 'verse'; const m = lines[0].match(/^(?:\[\s*후렴\s*\]|후렴\s*[:：]|후렴\s*$)\s*(.*)$/);
+    if (m) { t = 'chorus'; lines[0] = m[1]; } else lines[0] = lines[0].replace(/^\d{1,2}\s*(절|[.)])\s*/, '');
+    lines = lines.filter(Boolean); if (lines.length) blocks.push({ t, lines });
+  });
+  return blocks;
+}
+const blocksToText = bl => bl.map(b => (b.t === 'chorus' ? '[후렴]\n' : '') + b.lines.join('\n')).join('\n\n');
+function parseBulk(text) {
+  const out = []; const parts = text.replace(/\r/g, '').split(/^[ \t]*={3,}[ \t]*/m); parts.shift();
+  parts.forEach(p => {
+    const nl = p.indexOf('\n'); const head = (nl < 0 ? p : p.slice(0, nl)).trim(); const body = nl < 0 ? '' : p.slice(nl + 1);
+    const [k, ...r] = head.split('|'); const key = (k || '').trim(); if (!key) return;
+    const blocks = parseBlocks(body); if (!blocks.length) return;
+    out.push({ id: uid(), kind: /^\d+$/.test(normKey(key)) ? 'hymn' : 'text', key, title: r.join('|').trim(), blocks });
+  });
+  return out;
+}
+function parseVerseSel(str, n) {
+  str = String(str || '').replace(/절/g, '').trim(); if (!str) return null;
+  const set = new Set();
+  str.split(/[,\s]+/).forEach(tok => { const m = tok.match(/^(\d+)(?:[-~](\d+))?$/); if (m) { const a = +m[1], b = +(m[2] || m[1]); for (let k = a; k <= b; k++) if (k >= 1 && k <= n) set.add(k - 1); } });
+  return set.size ? [...set].sort((a, b) => a - b) : null;
+}
+function chunk(lines) {
+  const mx = +STYLE.maxLines || 0; if (!mx || lines.length <= mx) return [lines];
+  const parts = Math.ceil(lines.length / mx), per = Math.ceil(lines.length / parts), out = [];
+  for (let i = 0; i < lines.length; i += per) out.push(lines.slice(i, i + per)); return out;
+}
+
+/* ---------- 슬라이드 만들기 ---------- */
+const widthEm = s => { let w = 0; for (const c of s) w += (HANGUL.test(c) || /[　-鿿＀-￯]/.test(c)) ? 1 : (/[A-Z0-9]/.test(c) ? 0.68 : (c === ' ' ? 0.3 : 0.55)); return w; };
+function fitSize(lines, size, bw, bh) {
+  let sz = size;
+  for (; sz > 14; sz -= 1) { const n = lines.reduce((t, l) => t + Math.max(1, Math.ceil(widthEm(l) * sz / bw)), 0); if (n * sz * 1.28 <= bh) break; }
+  return Math.max(14, Math.floor(sz));
+}
+function baseBg(o) {
+  if (o && o.bg) return o.bg; const b = curSlide();
+  return (STYLE.bgMode === 'same' && b) ? { color: b.bg.color, img: b.bg.img } : { color: STYLE.bg, img: null };
+}
+function textSlide(lines, o = {}) {
+  const bg = baseBg(o), sd = mkSlide(bg); sd.sec = o.sec || '';
+  const size = o.size || STYLE.size, color = String(o.color || STYLE.color).replace('#', '').toUpperCase();
+  const fit = o.fit ?? STYLE.fit, shd = (o.shadow ?? STYLE.shadow) || !!bg.img, cap = o.cap || '';
+  const bw = S.W / EMU_PT * 0.9 * 0.94, bh = S.H / EMU_PT * (cap ? 0.74 : 0.88);
+  const sz = fit ? fitSize(lines, size, bw, bh) : size;
+  sd.shapes.push({
+    id: uid(), type: 'text', x: S.W * 0.05, y: S.H * 0.06, w: S.W * 0.9, h: S.H * (cap ? 0.74 : 0.88), rot: 0, fill: null, fa: 1, va: 'm', sh: shd, lock: false,
+    paras: lines.map(l => ({ align: 'center', lh: 1.05, sz, runs: [mkRun(l, sz, color, false, false, '맑은 고딕')] }))
+  });
+  if (cap) sd.shapes.push({
+    id: uid(), type: 'text', x: S.W * 0.05, y: S.H * 0.84, w: S.W * 0.9, h: S.H * 0.1, rot: 0, fill: null, fa: 1, va: 'm', sh: shd, lock: false,
+    paras: [{ align: 'right', lh: 1, sz: 22, runs: [mkRun(cap, 22, color, false, false, '맑은 고딕')] }]
+  });
+  return sd;
+}
+function titleSlide(main, sub, o = {}) {
+  const bg = baseBg(o), sd = mkSlide(bg); sd.sec = o.sec || main;
+  const color = STYLE.color; const wpt = S.W / EMU_PT, hpt = S.H / EMU_PT;
+  const big = fitSize([main], Math.round(STYLE.size * 1.15), wpt * 0.84, hpt * 0.4), small = Math.round(big * 0.55);
+  const paras = [{ align: 'center', lh: 1.05, sz: big, runs: [mkRun(main, big, color, true, false, '맑은 고딕')] }];
+  if (sub) paras.push({ align: 'center', lh: 1.05, sz: small, runs: [mkRun(sub, small, color, false, false, '맑은 고딕')] });
+  sd.shapes.push({ id: uid(), type: 'text', x: S.W * 0.06, y: S.H * 0.1, w: S.W * 0.88, h: S.H * 0.8, rot: 0, fill: null, fa: 1, va: 'm', sh: STYLE.shadow || !!bg.img, lock: false, paras });
+  return sd;
+}
+function buildHymn(e, sel) {
+  const verses = e.blocks.filter(b => b.t === 'verse'), chorus = e.blocks.find(b => b.t === 'chorus');
+  const pre = (STYLE.capPrefix || '').trim(), head = (pre ? pre + ' ' : '') + e.key + '장';
+  const sec = head + (e.title ? ' · ' + e.title : '');
+  const idx = (verses.length ? parseVerseSel(sel, verses.length) : null) || verses.map((_, i) => i);
+  const out = [];
+  if (STYLE.hymnTitle) out.push(titleSlide(head, e.title || '', { sec }));
+  const push = (lines, cap) => chunk(lines).forEach(c => out.push(textSlide(c, { cap: STYLE.cap ? cap : '', sec })));
+  if (!verses.length && chorus) push(chorus.lines, head + ' 후렴');
+  idx.forEach(vi => { push(verses[vi].lines, `${head} ${vi + 1}절`); if (chorus && STYLE.chorusAfter) push(chorus.lines, head + ' 후렴'); });
+  return out;
+}
+function buildBlocks(blocks, label, withTitle) {
+  const out = []; const sec = label;
+  if (withTitle) out.push(titleSlide(label, '', { sec }));
+  blocks.forEach(b => chunk(b.lines).forEach(c => out.push(textSlide(c, { cap: STYLE.cap ? label : '', sec }))));
+  return out;
+}
+function insertSlides(arr, replace) {
+  if (!arr.length) return;
+  finishEdit();
+  if (replace) { S.slides = arr; S.cur = 0; } else { S.slides.splice(S.cur + 1, 0, ...arr); S.cur += 1; }
+  S.sel = null; S.live = clamp(S.live, 0, S.slides.length - 1);
+  commit(); fullRender();
+}
+function quickHymn() {
+  if (S.mode === 'live') { toast('편집 화면에서 추가해 주세요'); return; }
+  const num = $('#qNum').value.trim(); if (!num) { $('#qNum').focus(); return; }
+  const e = findLib('hymn', num);
+  if (!e) { if (confirm(`${num}장 가사가 보관함에 없습니다.\n\n지금 가사를 붙여넣어 저장할까요? (한 번 저장하면 다음부터는 번호만 입력하면 됩니다)`)) openLib({ kind: 'hymn', key: num }); return; }
+  const out = buildHymn(e, $('#qVerse').value);
+  insertSlides(out); toast(`${e.key}장 ${e.title || ''} — 슬라이드 ${out.length}장을 추가했습니다`);
+  $('#qNum').value = ''; $('#qVerse').value = ''; $('#qNum').focus();
+}
+
+/* ---------- 식순 ---------- */
+function openOrder() { finishEdit(); renderOrderDlg(); $('#dlgOrder').showModal(); }
+function renderOrderDlg() {
+  const sel = $('#oSel'); sel.innerHTML = '';
+  ORD.forEach(o => { const op = el('option'); op.value = o.id; op.textContent = o.name; sel.appendChild(op); });
+  sel.value = curOrder().id; renderOrderItems();
+}
+function renderOrderItems() {
+  const o = curOrder(), box = $('#oItems'); box.innerHTML = '';
+  $('#libKeys').innerHTML = LIB.filter(e => e.kind === 'text').map(e => `<option value="${escAttr(e.key)}">`).join('');
+  o.items.forEach((it, i) => box.appendChild(orderRow(o, it, i)));
+  if (!o.items.length) box.innerHTML = '<div class="small">항목이 없습니다. 아래 버튼으로 추가하세요.</div>';
+}
+function orderRow(o, it, i) {
+  const r = el('div', 'oi'), n = el('span', 'n'); n.textContent = i + 1;
+  const k = el('select', 'k'); [['hymn', '찬송'], ['lib', '보관함 본문'], ['text', '제목·본문']].forEach(([v, t]) => { const op = el('option'); op.value = v; op.textContent = t; k.appendChild(op); });
+  k.value = it.kind; k.onchange = () => { it.kind = k.value; saveOrdersSoon(); renderOrderItems(); };
+  const f = el('div', 'f'), st = el('span', 'st');
+  const status = () => {
+    let e = null, has = false;
+    if (it.kind === 'hymn' && it.num) { has = true; e = findLib('hymn', it.num); st.onclick = () => { if (!e) openLib({ kind: 'hymn', key: it.num }); }; }
+    else if (it.kind === 'lib' && it.key) { has = true; e = findLib('text', it.key); st.onclick = () => { if (!e) openLib({ kind: 'text', key: it.key }); }; }
+    st.textContent = !has ? '' : e ? '✔ ' + (e.title || '보관함에 있음') : '⚠ 보관함에 없음 (눌러서 입력)';
+    st.className = 'st ' + (!has ? '' : e ? 'ok' : 'warn');
+  };
+  const inp = (ph, key, w) => { const x = el('input'); x.type = 'text'; x.placeholder = ph; x.value = it[key] || ''; x.style.width = w; x.oninput = () => { it[key] = x.value; saveOrdersSoon(); status(); }; return x; };
+  if (it.kind === 'hymn') { const a = inp('번호', 'num', '80px'); a.inputMode = 'numeric'; f.append(a, inp('절 (비우면 전체)', 'verses', '140px'), st); }
+  else if (it.kind === 'lib') { const a = inp('이름 (예: 사도신경)', 'key', '170px'); a.setAttribute('list', 'libKeys'); f.append(a, inp('화면 제목 (선택)', 'label', '170px'), st); }
+  else {
+    f.append(inp('제목 (예: 성경봉독 요 3:16)', 'label', '100%'));
+    const ta = el('textarea'); ta.placeholder = '본문 (선택) — 빈 줄로 슬라이드를 나눕니다. 비워 두면 제목 슬라이드만 만들어집니다.'; ta.value = it.body || '';
+    ta.oninput = () => { it.body = ta.value; saveOrdersSoon(); }; f.append(ta);
+  }
+  const c = el('div', 'ctl');
+  const mk = (t, fn, cls) => { const b = el('button', cls); b.textContent = t; b.onclick = fn; c.appendChild(b); };
+  mk('▲', () => { if (i > 0) { [o.items[i - 1], o.items[i]] = [o.items[i], o.items[i - 1]]; saveOrdersSoon(); renderOrderItems(); } });
+  mk('▼', () => { if (i < o.items.length - 1) { [o.items[i + 1], o.items[i]] = [o.items[i], o.items[i + 1]]; saveOrdersSoon(); renderOrderItems(); } });
+  mk('✕', () => { o.items.splice(i, 1); saveOrdersSoon(); renderOrderItems(); }, 'danger');
+  status(); r.append(n, k, f, c); return r;
+}
+function genOrder() {
+  if (S.mode === 'live') { toast('편집 화면으로 전환한 뒤 만들어 주세요'); return; }
+  const o = curOrder(), out = [], missing = [], pre = (STYLE.capPrefix || '').trim() || '찬송';
+  o.items.forEach(it => {
+    if (it.kind === 'hymn') {
+      const e = it.num && findLib('hymn', it.num);
+      if (e) out.push(...buildHymn(e, it.verses));
+      else { const head = pre + (it.num ? ' ' + it.num.trim() + '장' : ''); out.push(titleSlide(head, '', { sec: head })); if (it.num) missing.push({ kind: 'hymn', key: it.num, name: it.num + '장' }); }
+    } else if (it.kind === 'lib') {
+      const e = it.key && findLib('text', it.key), label = it.label || (e && e.title) || it.key || '본문';
+      if (e) out.push(...buildBlocks(e.blocks, label, STYLE.itemTitle)); else { out.push(titleSlide(label, '', { sec: label })); if (it.key) missing.push({ kind: 'text', key: it.key, name: it.key }); }
+    } else {
+      const label = it.label || '순서', bl = parseBlocks(it.body || '');
+      if (bl.length) out.push(...buildBlocks(bl, label, STYLE.itemTitle)); else out.push(titleSlide(label, '', { sec: label }));
+    }
+  });
+  if (!out.length) { toast('만들 항목이 없습니다'); return; }
+  const replace = $('input[name=oMode]:checked').value === 'replace';
+  if (replace && S.slides.length > 1 && !confirm('현재 슬라이드를 모두 지우고 식순대로 새로 만듭니다. (실행 취소로 되돌릴 수 있습니다)')) return;
+  saveOrders(); insertSlides(out, replace); $('#dlgOrder').close(); toast(`슬라이드 ${out.length}장을 만들었습니다`);
+  if (missing.length) setTimeout(() => { if (confirm(`보관함에 없는 항목: ${missing.map(m => m.name).join(', ')}\n\n제목 슬라이드만 넣었습니다. 지금 첫 항목(${missing[0].name})의 가사를 입력할까요?`)) openLib(missing[0]); }, 400);
+}
+
+/* ---------- 보관함 ---------- */
+let libCur = null;
+const libSort = (a, b) => (a.kind === b.kind) ? (a.kind === 'hymn' ? parseInt(normKey(a.key)) - parseInt(normKey(b.key)) : a.key.localeCompare(b.key, 'ko')) : (a.kind === 'hymn' ? -1 : 1);
+function openLib(pre) { finishEdit(); $('#lSearch').value = ''; const e = pre && findLib(pre.kind, pre.key); if (e) openEntry(e); else newEntry(pre); $('#dlgLib').showModal(); setTimeout(() => (pre && !e ? $('#lBody') : $('#lSearch')).focus(), 50); }
+function renderLibList() {
+  const q = $('#lSearch').value.trim().toLowerCase(), box = $('#lList'); box.innerHTML = '';
+  const items = LIB.filter(e => !q || e.key.toLowerCase().includes(q) || (e.title || '').toLowerCase().includes(q)).sort(libSort);
+  items.forEach(e => {
+    const d = el('div', 'layer' + (libCur === e.id ? ' sel' : '')), nm = el('span', 'nm');
+    nm.textContent = (e.kind === 'hymn' ? e.key + '장  ' : '[본문] ' + e.key + '  ') + (e.title || ''); d.appendChild(nm); d.onclick = () => openEntry(e); box.appendChild(d);
+  });
+  if (!items.length) box.innerHTML = '<div class="small" style="padding:8px">' + (LIB.length ? '검색 결과가 없습니다.' : '보관함이 비어 있습니다.<br>오른쪽에 번호와 가사를 입력해 저장하세요.') + '</div>';
+  $('#lCount').textContent = `찬송 ${LIB.filter(e => e.kind === 'hymn').length} · 본문 ${LIB.filter(e => e.kind === 'text').length}`;
+}
+function fillLib(e) {
+  $('#lKind').value = e.kind || 'hymn'; $('#lKey').value = e.key || ''; $('#lTitle').value = e.title || '';
+  $('#lBody').value = e.blocks ? blocksToText(e.blocks) : ''; libInfo(); libKindUI();
+}
+function openEntry(e) { libCur = e.id; fillLib(e); renderLibList(); }
+function newEntry(pre) { libCur = null; fillLib({ kind: (pre && pre.kind) || 'hymn', key: (pre && pre.key) || '', title: '' }); renderLibList(); }
+function libKindUI() { const h = $('#lKind').value === 'hymn'; $('#lKeyLbl').textContent = h ? '찬송 번호' : '이름 (예: 사도신경)'; $('#lKey').placeholder = h ? '예: 305' : '예: 사도신경'; }
+function libInfo() {
+  const bl = parseBlocks($('#lBody').value), v = bl.filter(b => b.t === 'verse').length, c = bl.some(b => b.t === 'chorus');
+  $('#lInfo').textContent = bl.length ? `${v}개 단락${c ? ' · 후렴 있음' : ''}` : '';
+}
+function saveEntry() {
+  const kind = $('#lKind').value, key = $('#lKey').value.trim(), title = $('#lTitle').value.trim(), blocks = parseBlocks($('#lBody').value);
+  if (!key) { toast(kind === 'hymn' ? '번호를 입력해 주세요' : '이름을 입력해 주세요'); return; }
+  if (kind === 'hymn' && !/^\d+$/.test(normKey(key))) { toast('찬송은 숫자 번호로 입력해 주세요 (예: 305)'); return; }
+  if (!blocks.length) { toast('가사를 입력해 주세요'); return; }
+  let e = LIB.find(x => x.id === libCur); const dup = findLib(kind, key);
+  if (dup && (!e || dup.id !== e.id)) { if (!confirm('같은 번호/이름이 이미 있습니다. 덮어쓸까요?')) return; if (e) LIB = LIB.filter(x => x !== e); e = dup; }
+  if (!e) { e = { id: uid() }; LIB.push(e); }
+  Object.assign(e, { kind, key: kind === 'hymn' ? String(parseInt(normKey(key))) : key, title, blocks });
+  libCur = e.id; saveLib(); renderLibList(); toast('보관함에 저장했습니다');
+}
+function delEntry() {
+  const e = LIB.find(x => x.id === libCur); if (!e) return;
+  if (!confirm(`'${e.key}${e.kind === 'hymn' ? '장' : ''} ${e.title || ''}'을(를) 보관함에서 삭제할까요?`)) return;
+  LIB = LIB.filter(x => x !== e); saveLib(); newEntry();
+}
+function downloadBlob(blob, name) { const a = el('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+function exportBackup() {
+  const o = { app: 'worship-flow', v: 1, lib: LIB, orders: ORD, style: STYLE };
+  downloadBlob(new Blob([JSON.stringify(o, null, 1)], { type: 'application/json' }), '예배도우미_보관함_백업.json');
+}
+async function importLibFile(file) {
+  if (!file) return;
+  try {
+    const txt = await file.text(); let nl = 0, no = 0;
+    const upsert = e => { if (!e || !e.key || !Array.isArray(e.blocks) || !e.blocks.length) return; const k = e.kind === 'hymn' ? 'hymn' : 'text'; const old = findLib(k, e.key); if (old) Object.assign(old, { title: e.title || '', blocks: e.blocks }); else LIB.push({ id: uid(), kind: k, key: String(e.key), title: e.title || '', blocks: e.blocks }); nl++; };
+    if (/\.json$/i.test(file.name) || txt.trim().startsWith('{')) {
+      const o = JSON.parse(txt); (o.lib || []).forEach(upsert);
+      (o.orders || []).forEach(x => { if (!x || !x.name || !Array.isArray(x.items)) return; const old = ORD.find(y => y.name === x.name); if (old) old.items = x.items; else ORD.push({ id: uid(), name: x.name, items: x.items }); no++; });
+      if (o.style) { STYLE = { ...STYLE_DEF, ...o.style }; saveStyle(); }
+    } else parseBulk(txt).forEach(upsert);
+    if (!nl && !no) { toast('가져올 항목을 찾지 못했습니다. 형식을 확인해 주세요', 5000); return; }
+    saveLib(); saveOrders(); renderLibList(); toast(`보관함 ${nl}개` + (no ? `, 식순 ${no}개` : '') + '를 가져왔습니다');
+  } catch (e) { toast('가져오기 실패: ' + e.message, 5000); }
+}
+
+/* ---------- 자막 스타일 ---------- */
+function openStyle() {
+  finishEdit(); const s = STYLE;
+  $('#sSize').value = s.size; $('#sColor').value = '#' + s.color.toLowerCase(); $('#sBgMode').value = s.bgMode; $('#sBg').value = '#' + s.bg.toLowerCase();
+  $('#sShadow').checked = s.shadow; $('#sFit').checked = s.fit; $('#sCap').checked = s.cap; $('#sPrefix').value = s.capPrefix;
+  $('#sChorus').checked = s.chorusAfter; $('#sHymnTitle').checked = s.hymnTitle; $('#sItemTitle').checked = s.itemTitle; $('#sMax').value = s.maxLines;
+  $('#dlgStyle').showModal();
+}
+function readStyle() {
+  STYLE = {
+    size: clamp(+$('#sSize').value || 54, 14, 200), color: $('#sColor').value.slice(1).toUpperCase(), bgMode: $('#sBgMode').value, bg: $('#sBg').value.slice(1).toUpperCase(),
+    shadow: $('#sShadow').checked, fit: $('#sFit').checked, cap: $('#sCap').checked, capPrefix: $('#sPrefix').value.trim(), chorusAfter: $('#sChorus').checked,
+    hymnTitle: $('#sHymnTitle').checked, itemTitle: $('#sItemTitle').checked, maxLines: Math.max(0, parseInt($('#sMax').value) || 0)
+  };
+  saveStyle();
+}
+
+/* ---------- 식순 바로가기 (진행 화면) ---------- */
+function sectionsOf() { const out = []; S.slides.forEach((s, i) => { if (s.sec && (i === 0 || S.slides[i - 1].sec !== s.sec)) out.push({ sec: s.sec, i }); }); return out; }
+function renderSecList() {
+  const box = $('#secList'); if (!box) return; box.innerHTML = '';
+  const secs = sectionsOf(); box.hidden = !secs.length; if (!secs.length) return;
+  const lb = el('div', 'lbl'); lb.textContent = '식순 바로가기'; box.appendChild(lb);
+  let act = -1; secs.forEach((x, k) => { if (x.i <= S.live) act = k; });
+  secs.forEach((x, k) => { const b = el('button', 'secbtn' + (k === act ? ' on' : '')); b.textContent = x.sec; b.onclick = () => goLive(x.i); box.appendChild(b); });
+  const on = box.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+}
+
+function initFlow() {
+  $('#bOrder').onclick = openOrder; $('#bLib').onclick = () => openLib(); $('#aStyle').onclick = openStyle;
+  $('#qGo').onclick = quickHymn;
+  ['#qNum', '#qVerse'].forEach(s => $(s).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); quickHymn(); } }));
+  // 스타일
+  $$('#dlgStyle input,#dlgStyle select').forEach(x => x.addEventListener('change', readStyle));
+  $('#sClose').onclick = () => $('#dlgStyle').close();
+  // 보관함
+  $('#lSearch').oninput = renderLibList; $('#lNew').onclick = () => { newEntry(); $('#lKey').focus(); };
+  $('#lKind').onchange = libKindUI; $('#lBody').oninput = libInfo;
+  $('#lSave').onclick = saveEntry; $('#lDel').onclick = delEntry; $('#lClose').onclick = () => $('#dlgLib').close();
+  $('#lImport').onclick = () => { $('#fileLib').value = ''; $('#fileLib').click(); }; $('#fileLib').onchange = e => importLibFile(e.target.files[0]);
+  $('#lExport').onclick = exportBackup;
+  $('#dlgLib').addEventListener('close', () => { if ($('#dlgOrder').open) renderOrderItems(); });
+  // 식순
+  $('#oSel').onchange = e => { ORDCUR = e.target.value; saveOrders(); renderOrderItems(); };
+  $('#oNew').onclick = () => { const n = prompt('새 식순 이름', '수요예배'); if (!n) return; const o = { id: uid(), name: n.trim(), items: [newItem('hymn'), newItem('text', { label: '말씀' }), newItem('text', { label: '기도' })] }; ORD.push(o); ORDCUR = o.id; saveOrders(); renderOrderDlg(); };
+  $('#oCopy').onclick = () => { const c = curOrder(), n = prompt('복사본 이름', c.name + ' (복사)'); if (!n) return; const o = { id: uid(), name: n.trim(), items: c.items.map(x => ({ ...x, id: uid() })) }; ORD.push(o); ORDCUR = o.id; saveOrders(); renderOrderDlg(); };
+  $('#oRen').onclick = () => { const c = curOrder(), n = prompt('식순 이름', c.name); if (!n) return; c.name = n.trim(); saveOrders(); renderOrderDlg(); };
+  $('#oDel').onclick = () => { if (ORD.length <= 1) { toast('식순은 최소 1개가 필요합니다'); return; } const c = curOrder(); if (!confirm(`'${c.name}' 식순을 삭제할까요?`)) return; ORD = ORD.filter(x => x !== c); ORDCUR = ORD[0].id; saveOrders(); renderOrderDlg(); };
+  const add = kind => { curOrder().items.push(newItem(kind)); saveOrders(); renderOrderItems(); const b = $('#oItems'); b.scrollTop = b.scrollHeight; };
+  $('#oAddHymn').onclick = () => add('hymn'); $('#oAddLib').onclick = () => add('lib'); $('#oAddText').onclick = () => add('text');
+  $('#oStyle').onclick = openStyle; $('#oLib').onclick = () => openLib();
+  $('#oGen').onclick = genOrder; $('#oClose').onclick = () => { saveOrders(); $('#dlgOrder').close(); };
+}
+
+/* =========================================================
    초기화 / 이벤트 연결
    ========================================================= */
 function initMain() {
@@ -1153,7 +1454,7 @@ function initMain() {
 
   // 슬라이드 목록 버튼
   $('#sAdd').onclick = () => addSlide(false); $('#sDup').onclick = () => addSlide(true); $('#sDel').onclick = delSlide;
-  $('#sUp').onclick = () => moveSlide(S.cur, S.cur - 1); $('#sDown').onclick = () => moveSlide(S.cur, S.cur + 1);
+  $('#sHide').onclick = toggleHide; $('#sUp').onclick = () => moveSlide(S.cur, S.cur - 1); $('#sDown').onclick = () => moveSlide(S.cur, S.cur + 1);
 
   // 추가 도구
   $('#aText').onclick = addText; $('#aRect').onclick = addRect; $('#aImg').onclick = () => pickImage(false);
@@ -1231,14 +1532,16 @@ function initMain() {
   new ResizeObserver(() => { fitStage(); }).observe($('#stageWrap'));
   addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   addEventListener('pagehide', () => { try { autosave(); } catch (e) { } });
+  initFlow();
 }
 
 async function boot() {
   if (isOutput) { initOutput(); return; }
   initMain();
+  await loadFlowData();
   const saved = await idbGet('autosave');
   if (saved && saved.slides && saved.slides.length) { loadState(saved); toast('이전 작업을 불러왔습니다'); }
-  else { S.slides = [mkSlide({ color: '000000' })]; const sd = S.slides[0]; sd.shapes.push(mkText(sd, { text: '예배 슬라이드', sz: 60 })); resetHist(); }
+  else { S.slides = [mkSlide({ color: '000000' })]; const sd = S.slides[0]; sd.shapes.push(mkText(sd, { text: '주일예배', sz: 60 })); resetHist(); }
   fullRender();
   changed.skipFirst = true; S.dirty = false; updateTitle();
   $('#bUndo').disabled = true; $('#bRedo').disabled = true;

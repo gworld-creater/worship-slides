@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>예배 슬라이드</title>
+<title>예배도우미</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#1a1e25">
 <link rel="icon" href="icon-192.png">
@@ -28,6 +28,9 @@
   <span class="sep"></span>
   <button id="bUndo" title="Ctrl+Z">↶ 취소</button>
   <button id="bRedo" title="Ctrl+Y">↷ 다시</button>
+  <span class="sep"></span>
+  <button id="bOrder" title="예배 순서(식순)를 목록으로 만들고 슬라이드 자동 생성">📋 식순</button>
+  <button id="bLib" title="찬송 가사·사도신경 등 자주 쓰는 본문 보관함">📖 보관함</button>
   <span class="sp"></span>
   <div class="seg">
     <button id="mEdit" class="on">✎ 편집</button>
@@ -44,6 +47,7 @@
       <button id="sAdd" title="현재 슬라이드 뒤에 새 슬라이드">＋ 추가</button>
       <button id="sDup" title="복제">복제</button>
       <button id="sDel" class="danger" title="삭제">삭제</button>
+      <button id="sHide" title="슬라이드 숨기기/보이기 (H). 숨긴 슬라이드는 송출 중 넘길 때 건너뜁니다">숨김</button>
       <button id="sUp" title="위로 이동">▲ 위로</button>
       <button id="sDown" title="아래로 이동">▼ 아래로</button>
     </div>
@@ -52,11 +56,12 @@
   <!-- 편집 -->
   <section id="center">
     <div id="etools">
+      <span class="qh"><input type="text" id="qNum" placeholder="찬송 번호" inputmode="numeric" autocomplete="off"><input type="text" id="qVerse" placeholder="절 (예 1,3)" autocomplete="off"><button id="qGo" class="pri" title="번호를 입력하고 Enter">♪ 찬송 추가</button></span>
       <button id="aText">＋ 글상자</button>
       <button id="aImg">＋ 그림</button>
-      <button id="aRect">＋ 도형(박스)</button>
-      <button id="aLyric" class="pri">☰ 텍스트로 슬라이드 만들기</button>
-      <span class="hint">더블클릭: 글 수정 · 드래그: 이동 · Delete: 삭제</span>
+      <button id="aRect">＋ 박스</button>
+      <button id="aLyric">☰ 텍스트→슬라이드</button>
+      <button id="aStyle">🎨 자막 스타일</button>
     </div>
     <div id="stageWrap"><div class="stage" id="stageMain"></div></div>
   </section>
@@ -72,6 +77,7 @@
         <div class="lbl">다음 슬라이드</div>
         <div class="stage" id="stNext"></div>
         <div id="liveInfo"></div>
+        <div id="secList" hidden></div>
       </div>
     </div>
     <div class="livectl">
@@ -167,6 +173,96 @@
     <div class="btns"><button type="button" id="nCancel">취소</button><button type="submit" class="pri">만들기</button></div>
   </form>
 </dialog>
+
+
+<!-- 자막 스타일 -->
+<dialog id="dlgStyle">
+  <div class="dlgbody">
+    <h3>자막 스타일 <span class="small">(찬송·식순·텍스트 슬라이드를 만들 때 적용 · 바꾸면 자동 저장)</span></h3>
+    <div class="g2">
+      <div><label>글자 크기 (pt)</label><input type="number" id="sSize" min="14" max="200" style="width:100%"></div>
+      <div><label>글자색</label><input type="color" id="sColor" style="width:100%"></div>
+      <div><label>배경</label><select id="sBgMode" style="width:100%"><option value="same">현재 슬라이드와 같은 배경</option><option value="color">아래 색 사용</option></select></div>
+      <div><label>배경색</label><input type="color" id="sBg" style="width:100%"></div>
+      <div><label>한 화면 최대 줄 수 (0=나누지 않음)</label><input type="number" id="sMax" min="0" max="20" style="width:100%"></div>
+      <div><label>하단 표시 앞글자</label><input type="text" id="sPrefix" placeholder="찬송가" style="width:100%"></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="sCap"> 하단에 “찬송가 305장 1절” 같은 표시 넣기</label>
+    <label class="chk"><input type="checkbox" id="sChorus"> 후렴이 있으면 매 절 뒤에 후렴 화면 넣기</label>
+    <label class="chk"><input type="checkbox" id="sHymnTitle"> 찬송 앞에 곡 제목 화면 넣기</label>
+    <label class="chk"><input type="checkbox" id="sItemTitle"> 보관함 본문·직접 입력 항목 앞에 제목 화면 넣기</label>
+    <label class="chk"><input type="checkbox" id="sFit"> 글이 넘치면 글자 크기 자동 줄임</label>
+    <label class="chk"><input type="checkbox" id="sShadow"> 글자 그림자</label>
+    <div class="btns"><button type="button" id="sClose" class="pri">닫기</button></div>
+  </div>
+</dialog>
+
+<!-- 보관함 -->
+<dialog id="dlgLib" class="wide">
+  <div class="dlgbody">
+    <h3>보관함 <span class="small" id="lCount"></span></h3>
+    <div class="libgrid">
+      <div class="lleft">
+        <input type="text" id="lSearch" placeholder="번호·제목 검색">
+        <div id="lList"></div>
+        <button id="lNew">＋ 새 항목</button>
+      </div>
+      <div class="lright">
+        <div class="row">
+          <select id="lKind"><option value="hymn">찬송</option><option value="text">본문 (사도신경 등)</option></select>
+          <div class="grow"><label class="small" id="lKeyLbl">찬송 번호</label><input type="text" id="lKey" style="width:100%"></div>
+          <div class="grow" style="flex:2"><label class="small">제목 (선택)</label><input type="text" id="lTitle" style="width:100%"></div>
+        </div>
+        <textarea id="lBody" placeholder="가사를 붙여넣으세요.&#10;&#10;• 빈 줄 = 슬라이드(절) 구분&#10;• 후렴은 첫 줄에 [후렴] 이라고 쓰세요&#10;• 각 절 맨 앞의 “1.”, “1절”은 자동으로 지워집니다"></textarea>
+        <div class="small" id="lInfo"></div>
+        <div class="row"><button id="lSave" class="pri">저장</button><button id="lDel" class="danger">삭제</button></div>
+      </div>
+    </div>
+    <div class="btns" style="justify-content:space-between">
+      <div class="row" style="margin:0"><button id="lImport" title=".txt(일괄 등록 형식) 또는 .json(백업)">가져오기</button><button id="lExport" title="보관함·식순·스타일 전체 백업(.json)">내보내기(백업)</button></div>
+      <button id="lClose" class="pri">닫기</button>
+    </div>
+    <details class="small" style="margin-top:10px"><summary>가져오기용 .txt 형식 보기</summary>
+<pre>=== 305 | 곡 제목
+1절 첫째 줄
+1절 둘째 줄
+
+2절 첫째 줄
+2절 둘째 줄
+
+[후렴]
+후렴 줄
+
+=== 사도신경
+첫 단락 …
+
+둘째 단락 …</pre>
+      번호(숫자)로 시작하면 찬송, 이름이면 본문으로 등록됩니다.</details>
+  </div>
+</dialog>
+
+<!-- 식순 -->
+<dialog id="dlgOrder" class="wide">
+  <div class="dlgbody">
+    <h3>예배 식순 → 슬라이드 만들기</h3>
+    <div class="row">
+      <select id="oSel" style="min-width:200px"></select>
+      <button id="oNew">새 식순</button><button id="oCopy">복사</button><button id="oRen">이름 변경</button><button id="oDel" class="danger">삭제</button>
+      <span class="small" style="margin-left:auto">변경 내용은 자동 저장됩니다</span>
+    </div>
+    <div id="oItems"></div>
+    <datalist id="libKeys"></datalist>
+    <div class="row"><button id="oAddHymn">＋ 찬송</button><button id="oAddLib">＋ 보관함 본문</button><button id="oAddText">＋ 제목·본문</button>
+      <span class="sep"></span><button id="oStyle">🎨 자막 스타일</button><button id="oLib">📖 보관함</button></div>
+    <div class="row" style="margin-top:8px">
+      <label class="small"><input type="radio" name="oMode" value="append" checked> 현재 슬라이드 뒤에 추가</label>
+      <label class="small"><input type="radio" name="oMode" value="replace"> 전체를 이 식순으로 새로 만들기</label>
+    </div>
+    <div class="btns"><button id="oClose">닫기</button><button id="oGen" class="pri">슬라이드 만들기</button></div>
+  </div>
+</dialog>
+
+<input type="file" id="fileLib" accept=".txt,.json,text/plain,application/json" hidden>
 
 <input type="file" id="fileOpen" accept=".pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
 <input type="file" id="fileImg" accept="image/*" hidden>
