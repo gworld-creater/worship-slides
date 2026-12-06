@@ -150,38 +150,5 @@ body.out.idle{cursor:none}
   body.live #main{grid-template-columns:150px 1fr}
 }
 
-/* ===== 예배도우미 추가 ===== */
-.qh{display:flex;gap:6px;align-items:center;padding-right:10px;margin-right:4px;border-right:1px solid var(--line)}
-.qh input{width:96px}
-.qh #qVerse{width:92px}
-.sechd{font-size:12px;color:var(--acc);padding:8px 4px 3px;font-weight:600;word-break:keep-all;line-height:1.3}
-#secList{margin-top:18px;display:flex;flex-direction:column;gap:5px;max-height:46vh;overflow:auto}
-.secbtn{text-align:left;font-size:15px;padding:8px 12px;white-space:normal;word-break:keep-all}
-.secbtn.on{background:var(--acc2);border-color:var(--acc);color:#fff}
-.dlgbody{padding:18px 20px;min-width:min(520px,90vw)}
-dialog.wide .dlgbody{min-width:min(940px,94vw)}
-.libgrid{display:grid;grid-template-columns:260px 1fr;gap:14px;height:min(480px,58vh)}
-.lleft,.lright{display:flex;flex-direction:column;gap:8px;min-height:0}
-#lList{flex:1;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px;min-height:0}
-#lBody{flex:1;height:auto!important;min-height:120px;resize:none}
-dialog pre{background:#0f1217;border:1px solid var(--line);border-radius:6px;padding:8px 10px;color:var(--txt);font:13px/1.5 "Malgun Gothic",monospace;white-space:pre-wrap}
-dialog summary{cursor:pointer}
-#oItems{max-height:46vh;overflow:auto;margin:10px 0;padding-right:4px}
-.oi{display:grid;grid-template-columns:26px 124px 1fr auto;gap:8px;align-items:start;padding:8px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:var(--panel2)}
-.oi .n{color:var(--mut);padding-top:6px;text-align:center}
-.oi .f{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start;min-width:0}
-.oi .f textarea{width:100%;height:58px;font-size:13px;line-height:1.5}
-.oi .ctl{display:flex;gap:4px}
-.oi .ctl button{padding:5px 9px}
-.oi .st{font-size:12px;padding-top:7px}
-.st.ok{color:var(--grn)}.st.warn{color:var(--yel);cursor:pointer}
-#top{overflow-x:auto}
-.liverow{overflow:hidden;align-items:stretch}
-.livebox{align-self:flex-start}
-.nextbox{display:flex;flex-direction:column;min-height:0}
-.nextbox .stage{flex:none}
-#secList{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
-.secbtn{flex:none}
-
 .th.hide .stage{opacity:.35;filter:grayscale(.7)}
 .th .hb{position:absolute;right:8px;top:8px;background:#000c;color:#ffd24d;font-size:11px;padding:1px 6px;border-radius:4px}

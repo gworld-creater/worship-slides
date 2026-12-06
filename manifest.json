@@ -1,7 +1,7 @@
 {
-  "name": "예배도우미",
-  "short_name": "예배도우미",
-  "description": "PPTX 편집, 찬송 자동 구성, 예배 식순, 화면 송출",
+  "name": "예배 슬라이드",
+  "short_name": "예배슬라이드",
+  "description": "PPTX 편집 및 예배 화면 송출",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
